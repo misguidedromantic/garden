@@ -1,16 +1,27 @@
-﻿title,type,song_id
-gabA,A,gab
-gabB,B,gab
-intentionA,A,intention
-intentionB,B,intention
-intentionC,C,intention
-yeA,A,ye
-yeB,B,ye
-hurdleA,A,hurdle
-hurdleB,B,hurdle
-fillingA,A,filling
-damageA,A,damage
-damageB,B,damage
-toilingA,A,toiling
-toilingB,B,toiling
-toilingA',A,toiling
+﻿archetype_designation,sequence_number,section_id,variations
+a,1,toilingA1,motif_sequence: null
+a,2,toilingA1,motif_sequence: null
+a,3,toilingA2,motif_sequence: null
+a,4,toilingA2,motif_sequence: null
+a,5,toilingA3,
+a,6,toilingA3,
+a,7,toilingA3,
+b,1,toilingB1,
+b,2,toilingB1,
+a,8,toilingA4,
+c,1,toilingC1,
+c,2,toilingC1,
+d,1,toilingC1,
+a,9,toilingA5,
+a,10,toilingA5,
+a,11,toilingA6,motif_sequence: null
+a,12,toilingA6,motif_sequence: null
+d,2,toilingC2,
+a,13,toilingA7,
+a,14,toilingA7,
+b,3,toilingB2,
+b,3,toilingB3,
+
+
+
+

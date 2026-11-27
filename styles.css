@@ -1,3 +1,105 @@
+.cell rect.baseLayer{
+    fill: rgba(255, 255, 255, 0.15)
+}
+
+.cell rect.reflectiveFace {
+    opacity: 1;
+}
+
+.cell rect.glass-edge {
+    opacity: 1;
+    fill: none;
+    stroke: rgba(255, 255, 255, 0.4); /* High opacity on the edge catches light */
+    stroke-width: 1.25px;
+    pointer-events: none; /* Allows mouse interactions to pass through to the card */
+}
+
+.cell text {
+    fill: white;
+    opacity: 0.38;
+    font-weight: 100;
+}
+
+
+
+.cell:hover rect.baseLayer{
+    fill: rgba(255, 255, 255, 0.75)
+}
+
+.cell:hover text {
+    fill: black;
+    opacity: 0.9;
+    font-weight: 400;
+}
+
+.cell.is-active rect.baseLayer {
+    fill: rgba(255, 175, 55, 0.75);
+}
+
+.cell.is-active text {
+    fill: black;
+    opacity: 0.9;
+    font-weight: 400;
+}
+
+.cell.surrounding rect.baseLayer {
+    fill: rgba(255, 255, 255, 0.38)
+}
+
+.cell.surrounding text {
+    fill: rgba(255, 255, 255, 1);
+    opacity: 0.38;
+    font-weight: 300;
+}
+
+.cell.extension rect.baseLayer{
+    opacity: 0
+}
+
+.cell.extension rect.reflectiveFace{
+    opacity: 0
+}
+
+.cell.extension rect.glass-edge{
+    opacity: 0
+}
+
+.cell.extension text {
+    fill: white;
+    opacity: 0;
+    font-weight: 100;
+}
+
+.cell.extension:hover rect.glass-edge{
+    stroke: rgba(255, 255, 255, 0.4);
+    stroke-width: 1.25px;
+    opacity: 1;
+}
+
+.cell.extension:hover text {
+    fill: white;
+    opacity: 0.62;
+    font-weight: 200;
+}
+
+.cell.extension.surrounding rect.baseLayer{
+    fill: rgba(255, 255, 255, 0.2);
+    opacity: 0.38
+}
+
+.cell.extension.surrounding text {
+    fill: rgba(255, 255, 255, 0.38);
+    opacity: 0.38;
+    font-weight: 300;
+}
+
+
+
+
+
+
+
+
 body {
     font-family: Helvetica, Tahoma, sans-serif;
     background-color: #F7F9FA;
@@ -71,3 +173,6 @@ a {
     text-decoration: none;
     font-weight: 500;
 }
+
+
+

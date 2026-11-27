@@ -7,26 +7,34 @@ async function extractSongsData(){
     return notes
 }
 
-function getToilingArchetypes(){
+function getToilingArchetypes(motifArchetypes){
 
     const sections = () => {
-        const sectionSequence = 'A-B-A^'
+        const sectionSequence = 'A-A-A*-B-A*-C-A-A-C*-A-B-A*-A-D-C-A-A'
         return sectionSequence.split('-').map(section => {
             return new Section()
         })
     }
 
-    const motif = {
-        id: 'm1',
-        key: 'Eb',
-        pitches: '3-2-1',
-        divisionScheme: '1-4',
-        rhythm: '1-4-6'
+    const variations = [
+        ['A1a1','motif_sequence: null'],
+        ['A1a2','motif_sequence: null'],
+        ['A3','phrase_sequence: a-a-a'],
+        ['B1m']
+
+    ]
+
+
+
+
+    const phrases = () => {
+        
     }
 
-    
+    const motifs = () => {
+        
+    }
 
-    
 
 }
 

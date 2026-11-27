@@ -1,14 +1,30 @@
-﻿title,type,song_id
-gabA,A,gab
-gabB,B,gab
-intentionA,A,intention
-intentionB,B,intention
-intentionC,C,intention
-yeA,A,ye
-yeB,B,ye
-hurdleA,A,hurdle
-hurdleB,B,hurdle
-fillingA,A,filling
-damageA,A,damage
-damageB,B,damage
-toilingA,A,toiling
+﻿archetype_designation,sequence_number,song_id,variations
+A,1,gab,
+B,1,gab,
+A,1,intention,
+B,1,intention,
+C,1,intention,
+A,1,ye,
+B,1,ye,
+A,1,hurdle,
+B,1,hurdle,
+A,1,filling,
+A,1,damage,
+B,1,damage,
+A,1,toiling,
+A,2,toiling,
+A,3,toiling,phrase_sequence: a-a-a
+B,1,toiling,
+A,4,toiling,phrase_sequence: a
+C,1,toiling,
+A,5,toiling,
+A,6,toiling,
+C,2,toiling,phrase_sequence: d
+A,7,toiling,
+B,2,toiling,
+A,8,toiling,
+A,9,toiling,
+D,1,toiling,
+C,3,toiling,
+A,10,toiling,
+A,11,toiling,

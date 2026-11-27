@@ -26,15 +26,6 @@ class Song {
 }
 
 
-class Motif {
-    notes = []
-
-    constructor(divisionScheme, key){
-        this.divisionScheme = divisionScheme
-        this.key = key
-    }
-}
-
 class Section {
 
     constructor(phrases){
@@ -70,34 +61,8 @@ class Phrase {
 
 }
 
-class MelodyNote {
-    constructor(pianoKeyNumber, metricPosition){
-        this.pianoKeyNumber = pianoKeyNumber
-        this.metricPosition = metricPosition
-        this.chomaticFlats = ['C','Db','D','Eb','E','F','Gb','G','Ab','A','Bb','B']
-    }
 
-    get scientificName () {
-        return this.pitchClass + this.octave
-    }
 
-    get pitchClassNumber(){
-        return this.pianoKeyNumber % 12 - 3
-    }
-
-    get pitchClass(){
-        return this.chomaticFlats[this.pitchClassNumber - 1]
-    }
-
-    get octave(){
-        return Math.floor(this.pianoKeyNumber / 12) + 1
-    }
-
-}
-
-class Anchor extends MelodyNote {
-
-}
 
 class MetricPosition {
     constructor(beat, subdivision, tick){

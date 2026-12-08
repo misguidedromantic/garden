@@ -1,28 +1,345 @@
 
 
 window.onload = async () => {
+    MotifEngine.setup()
+    MotifEngine.loadCanvas()
+}
 
-    function getLayout (slots) {
+class MotifEngine {
+    static #model
+    static #canvas
+
+    static setup(){
+        this.#model = new MotifModel(new DivisionScheme(), new PitchDomain())
+        this.#canvas = new MotifCanvas(new ArtCard(new Structure()))
+    }
+
+    static loadCanvas(){
+        this.#model.createSlots()
+        const slots = this.#model.slots()
+        this.#canvas.setup(slots)
+        this.#canvas.render(slots)
+    }
+
+    static updateCanvas(direction){
+        this.#model.extendPitchDomain(direction)
+        const slots = this.#model.slots()
+        this.#canvas.update(slots)
+        this.#canvas.render(slots)
+    }
+}
+
+class MotifModel {
+    #divisionScheme
+    #pitchDomain
+    #slots = []
+
+    constructor(divisionScheme, pitchDomain){
+        this.#divisionScheme = divisionScheme
+        this.#pitchDomain = pitchDomain
+    }
+
+    update(){
+        console.log(this.#slots)
+    }
+
+    createSlots(){
+        this.#pitchDomain.setScale()
+        this.#pitchDomain.setRange()
+    }
+
+    extendPitchDomain(direction){
+        if(direction === 'up'){this.#pitchDomain.addPitchToRangeTop()}
+        if(direction === 'down'){this.#pitchDomain.addPitchToRangeBottom()}
+    }
+
+    slots(){
+        this.#slots = []
+
+        const pitches = this.#pitchDomain.pitches
+        const subdivisions = this.#divisionScheme.subdivisions
+
+        pitches.forEach(pitch => {
+            subdivisions.forEach(subdivision => {
+                this.#slots.push(new Note(pitch, this, subdivision))
+            })
+        })
+
+        return this.#slots
+    }
+
+    getNoteZone(note) {
+        const pitchZone = this.#pitchDomain.zone(note.pitch);
+        const metricZone = this.#divisionScheme.zone(note.metricPosition);
+        
+        if (pitchZone === 'exclusion') {
+            return 'exclusion'
+        }
+
+        if (metricZone === 'exclusion') {
+            return 'exclusion'
+        }
+
+        if (pitchZone === 'extension' || metricZone === 'extension') {
+            return 'extension';
+        }
+
+        return 'inclusion';
+    }
+
+    getPitchDegree(pitch){
+        return this.#pitchDomain.degree(pitch)
+    }
+
+}
+
+class PitchDomain {
+
+    #pitches
+    #builder
+
+    constructor(){
+        this.#builder = new ScaleBuilder()
+    }
+
+    setScale(scaleName = 'C major'){
+        const accidental = (char) => {
+            return char === '#' || char === 'b' ? char : ''
+        }
+
+        const tonic = () => {
+            const letter = scaleName[0]
+            return new Pitch(letter + accidental(scaleName[1]) + 4)
+        }
+         
+        const mode = () => {
+            const modeNameIndex = accidental(scaleName[1]) === '' ? 2 : 3
+            const modeNameRaw = scaleName.substring(modeNameIndex)
+            return modeNameRaw.charAt(0).toUpperCase() + modeNameRaw.slice(1)
+        }
+
+        this.scale = new Scale(tonic(), mode())
+    }
+
+    setRange(lowerDegree = -1, upperDegree = 7){
+        const inclusion = this.inclusionRange(lowerDegree, upperDegree)
+        this.#pitches = this.expandedRange(inclusion, -1, 1)
+    }
+
+    inclusionRange(lowerDegree, upperDegree){
+        
+        const lowerOffset = lowerDegree < 0 ? lowerDegree : lowerDegree - 1
+
+        const upperOffset = () => {
+            if(this.scale.type === 'diatonic'){return upperDegree - 7}
+            return upperDegree - 12
+        }
+
+        const basePitches = () => {
+            return this.scale.type === 'diatonic' ? this.scale.pitchesDescending : null
+        }
+
+        const adjustedRange = (range, lowerOffset, upperOffset) => {
+            const expanded = this.expandedRange(range, lowerOffset, upperOffset)
+            return this.trimmedRange(expanded, lowerOffset, upperOffset)
+        }
+
+        return adjustedRange(basePitches(), lowerOffset, upperOffset())
+
+    }
+
+    trimmedRange(expanded, lowerOffset, upperOffset){
+
+        const trimBottom = () => {return lowerOffset > 0 ? lowerOffset : -expanded.length}
+        const trimTop = () => {return upperOffset < 0 ? Math.abs(upperOffset) : 0}
+
+        const trim = () => {
+            const trimmedLower = expanded.slice(0, -trimBottom())
+            return trimmedLower.slice(trimTop())
+        }
+
+        return trim(expanded, trimBottom(), trimTop())
+    }
+
+
+    expandedRange(range, lowerOffset, upperOffset){
+        
+        const expansionArray = (length, refPitch, direction) => {
+                
+            const pitchReturner = (direction) => {
+                const methodName = "nextPitch" + direction
+                return this.#builder[methodName].bind(this.#builder)
+            }
+
+            const arr = []
+            const returner = pitchReturner(direction)
+            for(let i = 0; i < length; i++){
+                const nextPitch = returner(refPitch, this.scale)
+                direction === 'Down' ? arr.push(nextPitch) : arr.unshift(nextPitch)
+                refPitch = nextPitch
+            }
+            return arr
+        }
+
+        const lowerExpansion = () => {
+            if(lowerOffset < 0){
+                return expansionArray(Math.abs(lowerOffset), range[range.length - 1], 'Down')
+            }
+            return []
+        }
+
+        const upperExpansion = () => {
+            if(upperOffset > 0){
+                return expansionArray(upperOffset, range[0], 'Up')
+            }
+            return []
+        }
+            
+        return [...upperExpansion(), ...range, ...lowerExpansion()]
+
+    }
+
+    zone(pitch){
+        const index = this.#pitches.indexOf(pitch);
+        if (index === -1) return 'exclusion';
+        if (index === 0 || index === this.#pitches.length - 1) return 'extension';
+        return 'inclusion';
+    }
+
+    get highestPitchDegree(){
+        return this.diatonicDistance(this.#pitches[0], this.scale.tonic)
+    }
+
+    get lowestPitchDegree(){
+        return this.diatonicDistance(this.#pitches[this.#pitches.length - 1], this.scale.tonic)
+    }
+
+    get availableRange(){
+        try{return this.#pitches.filter(d => d.zone === 'inclusion')}
+        catch{return null}
+    }
+
+    get range(){
+        
+        return {
+            low: this.#pitches[this.#pitches.length - 1],
+            high: this.#pitches[0]
+        }
+    }
+
+    get pitches(){
+         if(this.#pitches === undefined){
+            this.#pitches = this.scale.pitchesDescending
+         }
+
+        return this.#pitches
+    }
+
+
+
+    
+
+    addPitchToRangeTop(){
+        const highestPitch = this.#pitches[0]
+        this.#pitches.unshift(this.#builder.nextPitchUp(highestPitch, this.scale))
+    }
+
+    addPitchToRangeBottom(){
+        const lowestPitch = this.#pitches[this.#pitches.length - 1]
+        this.#pitches.push(this.#builder.nextPitchDown(lowestPitch, this.scale))
+    }
+
+    diatonicDistance(pitch1, pitch2){
+        const cBasedStep = { C: 0, D: 1, E: 2, F: 3, G: 4, A: 5, B: 6 };
+        const absoluteDiatonicStep = (pitch) => {
+            return cBasedStep[pitch.letter] + pitch.octave * 7
+        }
+        return absoluteDiatonicStep(pitch1) - absoluteDiatonicStep(pitch2)
+    }
+
+    degree(pitch){
+        const distance = this.diatonicDistance(pitch, this.scale.tonic)
+        return distance < 0 ? distance % 8 + 8 : distance + 1
+    }
+
+}
+
+class Range {
+
+    #lowestPitch
+    #highestPitch
+
+    constructor(lowestPitch, highestPitch){
+        this.#lowestPitch = lowestPitch
+        this.#highestPitch = highestPitch
+    }
+
+
+}
+
+
+
+class MotifCanvas {
+    #card
+    #rendering 
+    
+    constructor(card){
+        this.#card = card
+    }
+
+    setup(slots){
+        const dimensions = (layout) => {
+            return {width: layout.gridWidth, height: layout.gridHeight}
+        }
+        const layout = this.layout(slots)
+        this.#resizeCard(dimensions(layout))
+        this.#configureSvgDefs()
+        this.#initialiseRenderer(layout)
+    }
+
+    update(slots){
+        const dimensions = (layout) => {
+            return {width: layout.gridWidth, height: layout.gridHeight}
+        }
+        const layout = this.layout(slots)
+        this.#resizeCard(dimensions(layout))
+    }
+
+    #initialiseRenderer(layout){
+        const dynamics = this.getDynamics(layout)
+        this.#rendering = new MotifRendering(layout, dynamics)
+    }
+
+    getDynamics(layout){
+        const selections = new GridSelections(layout)
+        return new GridDynamics(selections)
+    }
+
+    render(slots){
+        this.#rendering.render(this.#card.svg, slots)
+    }
+
+    layout(slots){
         const rowCount = slots.filter(slot => slot.metricPosition === 1).length
-        const columnCount = Math.max(...slots.map(slot => slot.metricPosition)) 
+        const columnCount = Math.max(...slots.map(slot => slot.metricPosition))
         return new GridLayout(rowCount, columnCount)
     }
 
-    function resizeCard(card, dimensions){
+    #resizeCard(dimensions){
         const {width, height} = dimensions
 
-        card.main.style('position', 'relative')
+        this.#card.main.style('position', 'relative')
             .style('width', width + 'px')
             .style('height', height + 'px')
             .style('padding', '50px')
 
-        card.svg.attr('width', width)
+        this.#card.svg.attr('width', width)
             .attr('height', height)
             .style("background", "linear-gradient(135deg, #1f4068, #162447)")
     }
 
-    function configureSvgDefs(svg){
-        const defs = svg.append("defs");
+    #configureSvgDefs(){
+        const defs = this.#card.svg.append("defs");
 
         // Filter for Frosted Glass Backdrop Blur
         defs.append("filter")
@@ -52,180 +369,10 @@ window.onload = async () => {
             .attr("stop-opacity", "0.0"); // Fades out
     }
 
-    const canvas = new MotifCanvas()
-    const engine = new MotifEngine(canvas)
-    
-    const layout = getLayout(engine.canvasData)
-    const card = new ArtCard(new Structure())
-    resizeCard(card, {width: layout.gridWidth, height: layout.gridHeight})
-    configureSvgDefs(card.svg)
-    const dynamics = new GridDynamics(new GridSelections(layout), engine)
-    const rendering = new MotifRendering(layout, dynamics)
-    rendering.render(card.svg, engine.canvasData)
-}
-
-function loadMotifCanvas(){
-    
 }
 
 
-class MotifEngine {
 
-    #scale
-    #pitches = []
-
-    constructor(canvas){
-        this.canvas = canvas
-    }
-
-    get notes(){
-
-    }
-
-    get scale(){
-        if(this.#scale === undefined){
-            const tonic = new Pitch ('A4')
-            const mode = 'Major'
-            this.#scale = new Scale(tonic, mode)
-        }
-        return this.#scale
-    }
-
-    getDiatonicDistance(pitch1, pitch2){
-        const cBasedStep = { C: 0, D: 1, E: 2, F: 3, G: 4, A: 5, B: 6 };
-        const absoluteDiatonicStep = (pitch) => {
-            return cBasedStep[pitch.letter] + pitch.octave * 7
-        }
-        return absoluteDiatonicStep(pitch1) - absoluteDiatonicStep(pitch2)
-    }
-
-
-    getPitchDegree(pitch){
-        const distance = this.getDiatonicDistance(pitch, this.scale.tonic)
-        return distance < 0 ? distance % 8 + 8 : distance + 1
-    }
-
-    getNoteZone(note) {
-        const pitchZone = this.#getPitchZone(note.pitch);
-        const metricZone = this.#getMetricZone(note.metricPosition);
-        
-        if (pitchZone === 'exclusion') {
-            return 'exclusion'
-        }
-
-        if (metricZone === 'exclusion') {
-            return 'exclusion'
-        }
-
-        if (pitchZone === 'extension' || metricZone === 'extension') {
-            return 'extension';
-        }
-
-        return 'inclusion';
-    }
-
-    #getPitchZone(pitch) {
-        const index = this.#pitches.indexOf(pitch);
-        if (index === -1) return 'exclusion';
-        if (index === 0 || index === this.#pitches.length - 1) return 'extension';
-        return 'inclusion';
-    }
-
-    #getMetricZone(position) {
-        const index = this.subdivisions.indexOf(position);
-        if (index === -1) return 'exclusion';
-        if (index === 0) return 'anacrusis';
-        if (index === this.subdivisions.length - 1) return 'extension';
-        return 'inclusion';
-    }
-
-
-    get lowestPitch(){
-
-    }
-    
-    get pitches(){
-
-        if(this.#pitches.length === 0){
-            const pitch = (signedDegree) => {
-                const zeroBasedIndex = signedDegree > 0 ? signedDegree - 1 : signedDegree;
-                const arrayIndex = ((zeroBasedIndex % 7) + 7) % 7;
-                const octaveOffset = Math.floor(zeroBasedIndex / 7);
-                const basePitch = this.scale.pitchesAscending[arrayIndex];
-                const targetOctave = basePitch.octave + octaveOffset;
-                return new Pitch(`${basePitch.name}${targetOctave}`);
-            }
-
-            for(let i = this.canvas.pitchSlotCount; i > 0; i--){
-                this.#pitches.push(pitch(i))
-            }
-
-            this.#pitches.unshift(pitch(this.canvas.pitchSlotCount + 1))
-            this.#pitches.push(pitch(-1))
-        }
-
-        return this.#pitches
-    }
-
-    get subdivisions(){
-        const subdivisions = []
-        for(let i = 0; i < this.canvas.metricSlotCount + 1; i++){
-            subdivisions.push(i + 1)
-        }
-        return subdivisions
-    }
-
-    get canvasData(){
-        const data = []
-        this.pitches.forEach(pitch => {
-            this.subdivisions.forEach(subdivision => {
-                data.push(new Note(pitch, this, subdivision))
-            })
-        })
-        return data
-    }
-
-    setPolytonicRange(polytonicCount = 7, degreesBelow = 0, degreesAbove = 7, ){
-        
-    }
-
-}
-
-class MotifCanvas {
-    #card = {}
-    #layout = {}
-    #slots = []
-    #motif = {}
-    #scale = {}
-    #pitchSlotCount
-    #metricSlotCount
-
-
-    constructor(){
-        //this.#card = card
-        //this.#layout = layout
-    }
-
-    
-
-    get slots(){
-        return this.#slots
-    }
-
-    get pitchSlotCount(){
-        if(this.#pitchSlotCount === undefined){
-            this.#pitchSlotCount = 7
-        }
-        return this.#pitchSlotCount
-    }
-
-    get metricSlotCount(){
-        if(this.#metricSlotCount === undefined){
-            this.#metricSlotCount = 8
-        }
-        return this.#metricSlotCount
-    }
-}
 
 class Motif {
 
@@ -313,15 +460,21 @@ class GridLayout {
         return 2
     }
 
-    cellIndex = (row, col) => {
+    get bottomRow(){
+        return this.#cellsPerColumn
+    }
+
+    cellIndex (row, col){
         return (row * this.#cellsPerRow) + col
     }
 
-    cellRow = (i) => {return Math.floor(i / this.#cellsPerRow)}
+    cellRow (i){
+        return Math.floor(i / this.#cellsPerRow)
+    }
     
-    cellCol = (i) => {return i % this.#cellsPerRow}
+    cellCol (i) {return i % this.#cellsPerRow}
 
-    adjacentCellIndices = (i) => {
+    adjacentCellIndices (i){
         const indices = []
 
         const row = this.cellRow(i)
@@ -389,6 +542,20 @@ class GridSelections {
         return this.allCells.filter(d => d.metricPosition === metricPosition)
     }
 
+    cellsInRow(spn){
+        return this.allCells.filter(d => d.pitch.spn === spn)
+    }
+
+    isTopRow(cell){
+        return this.layout.cellRow(this.cellIndex(cell)) === 0
+    }
+
+    isBottomRow(cell){
+        return this.layout.cellRow(this.cellIndex(cell)) === (this.layout.bottomRow - 1)
+    }
+
+    
+
     get allNodes(){
         return this.allCells.nodes()
     }
@@ -401,9 +568,8 @@ class GridSelections {
 }
 
 class GridDynamics {
-    constructor(selections, engine){
+    constructor(selections){
         this.selections = selections
-        this.engine = engine
     }
 
     cellMouseover(hoveredCell){
@@ -414,28 +580,62 @@ class GridDynamics {
         d3.selectAll('g.cell').classed('surrounding', false)
     }
 
+
+    toggleColumnLock(cell, isLocked){
+        this.otherCellsInColumn(cell.node(), cell.datum())
+            .filter(d => d.zone === 'inclusion')
+            .classed('extension', !isLocked)
+            .classed('is-active', false)
+    }
+
+
+
+    otherCellsInColumn(cellNode, d){
+        const allCellsInColumn = this.selections.cellsInColumn(d.metricPosition)
+        
+        return allCellsInColumn.filter(function(){
+            return this !== cellNode
+        })
+    }
+
+    deactivateCell(cell){
+        cell.classed('is-active', false)
+        this.toggleColumnLock(cell, true)
+    }
+
+    activateCell(cell){
+        console.log(cell.attr('class'))
+
+        cell.classed('is-active', true)
+            .classed('extension', d => d.zone === 'extension')
+        
+        this.toggleColumnLock(cell, false)
+    }
+
+    extendGrid(d){
+        
+        //const index = this.selections.cellIndex(extensionCell.node())
+        
+        console.log(this.selections.cellsInRow(d.pitch.spn).length)
+
+    }
+
     cellClick(clickedNode, d){
+        const direction = () => {
+            return this.selections.isTopRow(clickedNode) ? 'up' : 'down'
+        }
 
         const clickedCell = d3.select(clickedNode)
 
-        const allCellsInColumn = () => {return this.selections.cellsInColumn(d.metricPosition)}
-        const remainingCellsInColumn = (cell) => {
-            return allCellsInColumn(d).filter(function(){
-                return this !== clickedNode
-            })
-        }
 
         if(clickedCell.classed('is-active')){
-            clickedCell.classed('is-active', false)
-            const remainingInclusionCells = remainingCellsInColumn().filter(d => d.zone === 'inclusion')
-            remainingInclusionCells.classed('extension', false)
+            this.deactivateCell(clickedCell)
         } else {
-            clickedCell.classed('extension', d => d.zone === 'extension')
-            clickedCell.classed('is-active', true)
-            const remainingInclusionCells = remainingCellsInColumn().filter(d => d.zone === 'inclusion')
-            remainingInclusionCells.classed('extension', true)
-            remainingInclusionCells.classed('is-active', false)
+            this.activateCell(clickedCell)
 
+            if(clickedCell.classed('extension')){
+                MotifEngine.updateCanvas(direction())
+            }
         }
     }
 
@@ -466,25 +666,26 @@ class MotifRendering {
 
     render(svg, data){
         svg.selectAll('g.cell')
-            .data(data)
+            .data(data,d => d.id)
             .join(
                 enter => {
                     const g = this.enterGroups(enter)
                     this.enterRects(g)
                     this.enterText(g)
                     this.attachEventListeners(g)
-                    //return g
+                    return g
                 },
                 update => {
-                    //const g = this.updateGroups(update)
+                    const g = this.updateGroups(update)
 
-                    const activeColumn = (colToCheck) => {
+/*                     const activeColumn = (colToCheck) => {
                         const cellsInColumn = svg.selectAll('g.cell').filter(d => d.metricPosition === colToCheck)
-                        console.log(cellsInColumn.filter(d => d.active))
                     }
                     
                     update.selectAll('text')
-                        .attr('opacity', d => activeColumn(d.metricPosition) && !d.active ? 0 : 0.38)
+                        .attr('opacity', d => activeColumn(d.metricPosition) && !d.active ? 0 : 0.38) */
+                    
+                    return g
 
                 },
                 exit => {}
@@ -492,16 +693,12 @@ class MotifRendering {
     }
 
     enterGroups(selection, grid = this.layout){
-
-        const id = (d) => {
-            return 'slot' + d.metricPosition + '.' + d.pitchDegree
-        }
-
         const x = (i) => {return grid.margin + grid.cellCol(i) * grid.cellOffset}
         const y = (i) => {return grid.margin + grid.cellRow(i) * grid.cellOffset}
         const translateString = (x, y) => {return 'translate(' + x + ',' + y + ')'}
 
         return selection.append('g')
+            .attr('id', d => d.id)
             .attr('class', 'cell')
             .classed('extension', d => d.zone === 'extension')
             .attr('transform', (d, i) => {
@@ -547,19 +744,15 @@ class MotifRendering {
 
     updateGroups(selection, grid = this.layout){
 
-
         const x = (i) => {return grid.margin + grid.cellCol(i) * grid.cellOffset}
-        const y = (d, i) => {
-            const startingY = grid.margin + grid.cellRow(i) * grid.cellOffset
-            const perceptionOffset = d.perceivedPitchDifference  
-            return startingY - perceptionOffset
-        }
-        
+        const y = (i) => {return grid.margin + grid.cellRow(i) * grid.cellOffset}
         const translateString = (x, y) => {return 'translate(' + x + ',' + y + ')'}
 
         return selection.attr('transform', (d, i) => {
-                return translateString(x(i), y(d, i));
-            })
+            if(d.pitch.spn === 'B3'){console.log(grid.cellRow(i))}
+            if(d.pitch.spn === 'C4'){console.log(grid.cellRow(i))}
+            return translateString(x(i), y(i))
+        }).classed('extension', d => d.zone === 'extension')
 
     }
 
@@ -570,18 +763,22 @@ class MotifRendering {
 class Note {
     active = false
 
-    constructor(pitch, engine, metricPosition){
+    constructor(pitch, model, metricPosition){
         this.pitch = pitch
-        this.engine = engine
+        this.model = model
         this.metricPosition = metricPosition
     }
 
+    get id(){
+        return this.pitch.spn + 'mp' + this.metricPosition
+    }
+
     get zone(){
-        return this.engine.getNoteZone(this)
+        return this.model.getNoteZone(this)
     }
 
     get pitchDegree(){
-        return this.engine.getPitchDegree(this.pitch)
+        return this.model.getPitchDegree(this.pitch)
     }
 
     get perceivedPitchDifference(){
@@ -618,6 +815,7 @@ class DivisionScheme {
     #measureCount
     #timeSignature
     #subdivisionLevel
+    #subdivisions = []
     
     constructor(measureCount = 1, timeSignature = new TimeSignature(4, 4), subdivisionLevel = 1){
         this.#measureCount = measureCount
@@ -647,6 +845,25 @@ class DivisionScheme {
 
     get beatsPerMeasure(){
         return this.#timeSignature.beatsPerMeasure
+    }
+
+    get subdivisions(){
+
+        if(this.#subdivisions.length === 0){
+            for(let i = 0; i < this.subdivisionCount + 1; i++){
+                this.#subdivisions.push(i + 1)
+            }
+        }
+
+        return this.#subdivisions
+    }
+
+    zone(position) {
+        const index = this.#subdivisions.indexOf(position);
+        if (index === -1) return 'exclusion';
+        if (index === 0) return 'anacrusis';
+        if (index === this.#subdivisions.length - 1) return 'extension';
+        return 'inclusion';
     }
 
     calculateMetricPosition(positionDecimal){
@@ -723,8 +940,11 @@ function decimalToFraction(decimal) {
 }
 
 class Pitch {
+    #builder
+
     constructor(spn){
         this.spn = spn
+        this.#builder = new ScaleBuilder()
     }
 
     get letter(){
@@ -743,8 +963,12 @@ class Pitch {
         return spn[1] === '#' || spn[1] === 'b'
     }
 
-    get degree(){
-        return ScaleBuilder.chromaticDegreeFromName(this.name)
+    get chromaticDegree(){
+        return this.#builder.chromaticDegree(this.name)
+    }
+
+    get diatonicDegree(){
+        
     }
 
     get name(){
@@ -752,7 +976,7 @@ class Pitch {
     }
 
     get spnNumber(){
-        return (this.octave + 1) * 12 + this.degree;
+        return (this.octave + 1) * 12 + this.chromaticDegree;
     }
 
     get midiNumber() {
@@ -771,20 +995,22 @@ class Pitch {
 
 class Scale {
 
-    #mode
+    mode
     #pitches
+    #builder
 
-    constructor(tonic = new Pitch('G4'), mode = 'Major'){
-        this.#mode = mode.toLowerCase()
-        this.#pitches = ScaleBuilder.buildPitches(tonic, this.#mode)
+    constructor(tonic = new Pitch('C4'), mode = 'Major'){
+        this.mode = mode.toLowerCase()
+        this.#builder = new ScaleBuilder(tonic, this.mode)
+        this.#pitches = this.#builder.buildPitches(tonic, this.mode)
     }
 
     get type(){
-        return this.#mode === 'major' ? 'diatonic' : 'chromatic'
+        return this.mode === 'major' ? 'diatonic' : 'chromatic'
     }
 
     get name(){
-        return this.tonic.name + ' ' + this.#mode
+        return this.tonic.name + ' ' + this.mode
     }
 
     get tonic(){
@@ -807,7 +1033,8 @@ class Scale {
 
 class ScaleBuilder {
 
-    static #chromaticMap = [
+
+    #chromaticMap = [
         ['C', 0],
         ['C#', 1],['Db', 1],
         ['D', 2],
@@ -822,7 +1049,7 @@ class ScaleBuilder {
         ['B', 11]
     ].map(([name, degree]) => ({name, degree}))
 
-    static accidentalPreferenceMap = {
+    accidentalPreferenceMap = {
         // Natural Keys
         'C':   { major: 'n', minor: 'f' }, // C Major (natural), C Minor (3 flats)
         'A':   { major: 's', minor: 'n' }, // A Major (3 sharps), A Minor (natural)
@@ -850,50 +1077,145 @@ class ScaleBuilder {
         'A#':  { major: 's', minor: 's' },
     };
 
-    static #ionianSteps = [2, 2, 1, 2, 2, 2, 1]
-    static #modeShifts = {major: 0, ionian: 0, minor: 5}
+    #letters = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
+    #naturalDegrees = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+    #ionianSteps = [2, 2, 1, 2, 2, 2, 1]
+    #modeShifts = {major: 0, ionian: 0, minor: 5}
+
+    spnFromMidi(midiNumber){
+        if (midiNumber < 0 || midiNumber > 127 || !Number.isInteger(midiNumber)) {
+            throw new RangeError("MIDI number must be an integer between 0 and 127.");
+        }
 
 
-    static buildPitches(tonic, modeName){
+    }
+
+    buildPitches(tonic, modeName){
         const stepPattern = this.buildStepPattern(modeName)
         const pitches = [tonic]
-        const accidentalPreference = this.accidentalPreferenceMap[tonic.name][this.modeName]
+        //const accidentalPreference = this.accidentalPreferenceMap[tonic.name][this.modeName]
 
-        let degree = this.chromaticDegreeFromName(tonic.name)
+        let degree = this.chromaticDegree(tonic)
         let currentOctave = tonic.octave
-        
+        let letterIndex = this.#letters.indexOf(tonic.name.toUpperCase())
 
         for(let i = 0; i < stepPattern.length - 1; i++){
-            const nextDegree = (degree + stepPattern[i]) % 12
+            const nextDegree = this.nextDegree(degree, stepPattern[i])
+            letterIndex++;
 
-            if(nextDegree < degree){
+/*             if(nextDegree < degree){
+                currentOctave++;
+            } */
+
+            if (letterIndex % 7 === 0) {
                 currentOctave++;
             }
 
             degree = nextDegree
-            const noteName = this.pitchFromDegree(degree, accidentalPreference)
+            //const noteName = this.pitchFromDegree(degree, accidentalPreference)
+            const noteName = this.spellPitch(degree, letterIndex)
             pitches.push(new Pitch(`${noteName}${currentOctave}`))
         }
 
         return pitches
     }
 
-    static buildStepPattern(modeName){
-        const shift = this.#modeShifts[modeName.toLowerCase()]
+    accidentalPreference(tonicName, modeName){
+        return this.accidentalPreferenceMap[tonicName][modeName]
+    }
+
+    nextDegree(currentDegree, stepsToNext){
+        return (currentDegree + stepsToNext) % 12
+    }
+
+    nextPitchUp(pitch, scale){
+        return this.#stepPitch(pitch, scale, 1)
+    }
+
+    nextPitchDown(pitch, scale){
+        return this.#stepPitch(pitch, scale, -1)
+    }
+
+    #stepPitch(pitch, scale, direction){
+        const tonicDegree = this.chromaticDegree(scale.tonic);
+        const pitchDegree = this.chromaticDegree(pitch);
+        const relativeDegree = (pitchDegree - tonicDegree + 12) % 12;
+
+        const stepPattern = this.buildStepPattern(scale.mode)
+        const tonicLetterIndex = this.#letters.indexOf(scale.tonic.name.toUpperCase());
+
+        let semitonesFromTonic = 0;
+
+        for (let i = 0; i < stepPattern.length; i++) {
+            if (semitonesFromTonic === relativeDegree) {
+                // Going up uses stepPattern[i]; going down uses the step leading into index i
+                const stepIndex = direction === 1 ? i : (i - 1 + 7) % 7;
+                const semitoneDelta = stepPattern[stepIndex] * direction;
+
+                const targetDegree = (pitchDegree + semitoneDelta + 12) % 12;
+                const currentLetterIndex = (tonicLetterIndex + i) % 7;
+                const targetLetterIndex = (currentLetterIndex + direction + 7) % 7;
+
+                const nextName = this.spellPitch(targetDegree, targetLetterIndex);
+                const nextOctave = pitch.octave + this.#octaveShift(currentLetterIndex, direction);
+
+                return new Pitch(nextName + nextOctave);
+            }
+            semitonesFromTonic += stepPattern[i];
+        }
+
+        return null; // Input pitch is not in the scale
+    }
+
+
+    #octaveShift(currentLetterIndex, direction) {
+        // Stepping up from B (6) to C (0) adds 1 octave
+        if (direction === 1 && currentLetterIndex === 6) return 1;
+        // Stepping down from C (0) to B (6) subtracts 1 octave
+        if (direction === -1 && currentLetterIndex === 0) return -1;
+        return 0;
+    }
+
+
+    buildStepPattern(modeName){
+        const shift = this.#modeShifts[modeName.toLowerCase()];
+        return [
+            ...this.#ionianSteps.slice(shift),
+            ...this.#ionianSteps.slice(0, shift)
+        ];
+
+        //const shift = this.#modeShifts[modeName.toLowerCase()]
         return [
             ...this.#ionianSteps.slice(shift), ...this.#ionianSteps.slice(0, shift)
         ]
     }
 
-    static chromaticDegreeFromName(name){
+    chromaticDegree(pitch){
+        let degree = this.#naturalDegrees[pitch.letter];
+        if (pitch.accidental === '#') degree += 1;
+        if (pitch.accidental === 'b') degree -= 1;
+        return (degree + 12) % 12;
+
         return this.#chromaticMap.find(pitch => pitch.name === name).degree
     }
 
-    static pitchFromDegree(degree, accidentalPreference){
+    pitchFromDegree(degree, accidentalPreference){
         const enharmonicPitches = this.#chromaticMap.filter(pitch => pitch.degree === degree)
         return enharmonicPitches.length > 1 && 
             accidentalPreference === 'f' ? enharmonicPitches[1].name :
             enharmonicPitches[0].name
+    }
+
+    spellPitch(targetDegree, letterIndex) {
+        const letter = this.#letters[letterIndex % 7];
+        const naturalDegree = this.#naturalDegrees[letter];
+
+        let diff = (targetDegree - naturalDegree + 12) % 12;
+        if (diff > 6) diff -= 12;
+
+        if (diff === 0) return letter;
+        if (diff > 0) return letter + '#'.repeat(diff);
+        return letter + 'b'.repeat(Math.abs(diff));
     }
 }
 
@@ -940,9 +1262,6 @@ class NoteFactory {
     }
     
 }
-
-
-
 
 function getDenominatorFromDecimal(decimal, tolerance = 1e-9) {
     let numerator = decimal;
@@ -1053,6 +1372,7 @@ class measure {
         return this.#timeSignature.beatsPerMeasure
     }
 }
+
 
 class ArtCard {
     #structure = null

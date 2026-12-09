@@ -554,6 +554,14 @@ class GridSelections {
         return this.layout.cellRow(this.cellIndex(cell)) === (this.layout.bottomRow - 1)
     }
 
+    isLastColumn(cell){
+        const thisColNum = this.layout.cellCol(this.cellIndex(cell)) + 1
+        const lastColNum = d3.max(this.allCells.data(), d => d.metricPosition)
+        return thisColNum === lastColNum
+    }
+
+
+
     
 
     get allNodes(){
@@ -572,22 +580,82 @@ class GridDynamics {
         this.selections = selections
     }
 
-    cellMouseover(hoveredCell){
-        this.selections.surroundingCells(hoveredCell).classed('surrounding', true)
+    cellMouseover(hoveredNode, d){
+
+        console.log(this.selections.isLastColumn(hoveredNode))
+
+        const pulseSelection = () => {
+
+            const isExtensionRow = this.selections.isTopRow(hoveredNode) || this.selections.isBottomRow(hoveredNode)
+            const isExtensionCol = this.selections.isLastColumn(hoveredNode)
+
+            const pulseRow = () => {
+                const rowInclusive = this.selections.cellsInRow(d.pitch.spn)
+                const rowExclusive = this.excludeFromSelection(hoveredNode, rowInclusive)
+                rowExclusive.classed('surrounding', true)
+                return rowInclusive
+            }
+
+            const pulseCol = () => {
+                const columnInclusive = this.selections.cellsInColumn(d.metricPosition)
+                const columnExclusive = this.excludeFromSelection(hoveredNode, columnInclusive)
+                columnExclusive.classed('surrounding', true)
+                return columnInclusive
+            }
+
+            if(isExtensionCol && isExtensionRow){
+                return d3.selectAll([...pulseCol(), ...pulseRow()])
+            } else if (isExtensionCol){
+                return pulseCol()
+            } else if (isExtensionRow){
+                return pulseRow()
+            }
+
+            return []
+        }
+
+
+        function pulse(selection){
+            selection.transition()
+                .duration(380)
+                .style("opacity", 0.2) // Fade out
+                .transition()
+                .duration(380)
+                .style("opacity", 1)   // Fade in
+                .on("end", function() {
+                    pulse(d3.select(this)); // Repeat infinitely
+            });
+        }
+
+
+        if(d.zone === 'extension'){
+            console.log(pulseSelection())
+            pulse(pulseSelection())
+        } else {
+            this.selections.surroundingCells(hoveredNode).classed('surrounding', true)
+        }
+    }
+
+    excludeFromSelection(targetNode, cells){
+        return cells.filter(function(){
+            return this !== targetNode
+        })
     }
 
     cellMouseout(){
-        d3.selectAll('g.cell').classed('surrounding', false)
+        d3.selectAll('g.cell')
+            .classed('surrounding', false)
+            .interrupt()
     }
 
 
-    toggleColumnLock(cell, isLocked){
-        this.otherCellsInColumn(cell.node(), cell.datum())
-            .filter(d => d.zone === 'inclusion')
+    toggleColumnLock(cell, d, isLocked){
+        const columnInclusive = this.selections.cellsInColumn(d.metricPosition)
+        const columnExclusive = this.excludeFromSelection(cell.node(), columnInclusive)
+        columnExclusive.filter(d => d.zone === 'inclusion')
             .classed('extension', !isLocked)
             .classed('is-active', false)
     }
-
 
 
     otherCellsInColumn(cellNode, d){
@@ -600,7 +668,7 @@ class GridDynamics {
 
     deactivateCell(cell){
         cell.classed('is-active', false)
-        this.toggleColumnLock(cell, true)
+        this.toggleColumnLock(cell, d, true)
     }
 
     activateCell(cell){
@@ -609,18 +677,12 @@ class GridDynamics {
         cell.classed('is-active', true)
             .classed('extension', d => d.zone === 'extension')
         
-        this.toggleColumnLock(cell, false)
-    }
-
-    extendGrid(d){
-        
-        //const index = this.selections.cellIndex(extensionCell.node())
-        
-        console.log(this.selections.cellsInRow(d.pitch.spn).length)
-
+        this.toggleColumnLock(cell, d, false)
     }
 
     cellClick(clickedNode, d){
+
+
         const direction = () => {
             return this.selections.isTopRow(clickedNode) ? 'up' : 'down'
         }
@@ -630,12 +692,10 @@ class GridDynamics {
 
         if(clickedCell.classed('is-active')){
             this.deactivateCell(clickedCell)
+        } else if (d.zone === 'extension'){
+            MotifEngine.updateCanvas(direction())
         } else {
             this.activateCell(clickedCell)
-
-            if(clickedCell.classed('extension')){
-                MotifEngine.updateCanvas(direction())
-            }
         }
     }
 
@@ -649,16 +709,13 @@ class MotifRendering {
 
     attachEventListeners(g, dynamics = this.dynamics){
         g.on('mouseover', (event, d) => {
-            dynamics.cellMouseover(event.currentTarget)
+            dynamics.cellMouseover(event.currentTarget, d)
         })
         .on('mouseout', (event, d) => {
             dynamics.cellMouseout()
         })
         .on('click', (event, d) => {
             dynamics.cellClick(event.currentTarget, d)
-
-            //d.active = !d.active
-            //GridDynamics.cellClick(event.currentTarget, d)
         })
 
         return g
